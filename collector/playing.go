@@ -27,6 +27,7 @@ import (
 
 type playingCollector struct {
 	nowPlaying       *prometheus.Desc
+	bitrateBps       *prometheus.Desc
 	progress         *prometheus.Desc
 	positionSeconds  *prometheus.Desc
 	durationSeconds  *prometheus.Desc
@@ -49,6 +50,12 @@ func NewPlayingCollector(logger *slog.Logger) (Collector, error) {
 		nowPlaying: prometheus.NewDesc(
 			prometheus.BuildFQName(namespace, subsystem, "state"),
 			"Jellyfin currently playing sessions. (1 = playing, 0 = paused)",
+			labelNames,
+			nil,
+		),
+		bitrateBps: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, subsystem, "bitrate_bits_per_second"),
+			"Reported playback bitrate for the currently playing session, in bits per second.",
 			labelNames,
 			nil,
 		),
@@ -111,6 +118,9 @@ func (c *playingCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		ch <- prometheus.MustNewConstMetric(c.nowPlaying, prometheus.GaugeValue, state, labelValues...)
+		if bitrateBps, ok := nowPlayingBitrateBps(session); ok {
+			ch <- prometheus.MustNewConstMetric(c.bitrateBps, prometheus.GaugeValue, bitrateBps, labelValues...)
+		}
 		if percent, ok := nowPlayingProgressPercent(session); ok {
 			ch <- prometheus.MustNewConstMetric(c.progress, prometheus.GaugeValue, percent, labelValues...)
 		}
@@ -171,6 +181,60 @@ func nowPlayingProgressPercent(session utils.JellyfinSession) (float64, bool) {
 		percent = 100
 	}
 	return percent, true
+}
+
+func selectedMediaSource(session utils.JellyfinSession) *utils.MediaSource {
+	if session.NowPlayingItem == nil || len(session.NowPlayingItem.MediaSources) == 0 {
+		return nil
+	}
+
+	if session.PlayState != nil && session.PlayState.MediaSourceId != "" {
+		for index := range session.NowPlayingItem.MediaSources {
+			if session.NowPlayingItem.MediaSources[index].Id == session.PlayState.MediaSourceId {
+				return &session.NowPlayingItem.MediaSources[index]
+			}
+		}
+	}
+
+	if len(session.NowPlayingItem.MediaSources) == 1 {
+		return &session.NowPlayingItem.MediaSources[0]
+	}
+
+	return nil
+}
+
+func mediaSourceBitrateBps(mediaSource *utils.MediaSource) (float64, bool) {
+	if mediaSource == nil {
+		return 0, false
+	}
+
+	if mediaSource.Bitrate > 0 {
+		return float64(mediaSource.Bitrate), true
+	}
+
+	var bitrateSum int64
+	for _, mediaStream := range mediaSource.MediaStreams {
+		if mediaStream.BitRate <= 0 {
+			continue
+		}
+		if mediaStream.Type != "Video" && mediaStream.Type != "Audio" {
+			continue
+		}
+		bitrateSum += mediaStream.BitRate
+	}
+	if bitrateSum <= 0 {
+		return 0, false
+	}
+
+	return float64(bitrateSum), true
+}
+
+func nowPlayingBitrateBps(session utils.JellyfinSession) (float64, bool) {
+	if session.TranscodingInfo != nil && session.TranscodingInfo.Bitrate > 0 {
+		return float64(session.TranscodingInfo.Bitrate), true
+	}
+
+	return mediaSourceBitrateBps(selectedMediaSource(session))
 }
 
 const ticksPerSecond = 10_000_000

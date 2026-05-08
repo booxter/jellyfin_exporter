@@ -24,15 +24,29 @@ type PlayState struct {
 	PositionTicks *int64 `json:"PositionTicks"`
 	IsPaused      bool   `json:"IsPaused"`
 	PlayMethod    string `json:"PlayMethod"`
+	MediaSourceId string `json:"MediaSourceId"`
+}
+
+type MediaStream struct {
+	Type    string `json:"Type"`
+	BitRate int64  `json:"BitRate"`
+	Index   int    `json:"Index"`
+}
+
+type MediaSource struct {
+	Id           string        `json:"Id"`
+	Bitrate      int64         `json:"Bitrate"`
+	MediaStreams []MediaStream `json:"MediaStreams"`
 }
 
 type NowPlayingItem struct {
-	Name         string `json:"Name"`
-	Type         string `json:"Type"`
-	SeriesName   string `json:"SeriesName,omitempty"`
-	ParentIndex  int    `json:"ParentIndexNumber,omitempty"`
-	IndexNumber  int    `json:"IndexNumber,omitempty"`
-	RunTimeTicks *int64 `json:"RunTimeTicks,omitempty"`
+	Name         string        `json:"Name"`
+	Type         string        `json:"Type"`
+	SeriesName   string        `json:"SeriesName,omitempty"`
+	ParentIndex  int           `json:"ParentIndexNumber,omitempty"`
+	IndexNumber  int           `json:"IndexNumber,omitempty"`
+	RunTimeTicks *int64        `json:"RunTimeTicks,omitempty"`
+	MediaSources []MediaSource `json:"MediaSources,omitempty"`
 }
 
 func (i *NowPlayingItem) Season() string {

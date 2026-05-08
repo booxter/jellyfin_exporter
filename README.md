@@ -81,7 +81,7 @@ For example, `--collector.media` enables the `media` collector.
 | Name    | Description                                                                                            |
 |---------|--------------------------------------------------------------------------------------------------------|
 | media   | Exposes media totals in the system by type (`jellyfin_media_count`).                                   |
-| playing | Exposes now playing state, progress, position, duration, and remaining time per session.               |
+| playing | Exposes now playing state, bitrate, progress, position, duration, and remaining time per session.      |
 | system  | Exposes server online status (`jellyfin_up`), server info, and pending restart state.                  |
 | users   | Exposes user accounts (active/disabled, admin status, last access) and active sessions with device info. |
 
@@ -153,6 +153,7 @@ label so you can track individual streams.
 | Metric                            | Type  | Labels                                                                                                  |
 |-----------------------------------|-------|---------------------------------------------------------------------------------------------------------|
 | `jellyfin_now_playing_state`      | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
+| `jellyfin_now_playing_bitrate_bits_per_second` | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method |
 | `jellyfin_now_playing_progress`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_position`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_duration`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |

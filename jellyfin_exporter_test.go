@@ -77,8 +77,8 @@ func TestMain(m *testing.M) {
 					"Client":"Web",
 					"ApplicationVersion":"1.0",
 					"RemoteEndPoint":"1.2.3.4",
-					"PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":50000000},
-					"NowPlayingItem":{"Type":"Movie","Name":"Title","RunTimeTicks":100000000}
+					"PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":50000000,"MediaSourceId":"source-1"},
+					"NowPlayingItem":{"Type":"Movie","Name":"Title","RunTimeTicks":100000000,"MediaSources":[{"Id":"source-1","Bitrate":5283452}]}
 				}
 			]`))
 		default:

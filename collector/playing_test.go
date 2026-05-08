@@ -145,6 +145,58 @@ func TestNowPlayingProgressPercent(t *testing.T) {
 	}
 }
 
+func TestNowPlayingBitrateBps(t *testing.T) {
+	session := utils.JellyfinSession{
+		PlayState: &utils.PlayState{
+			PlayMethod:    "DirectPlay",
+			MediaSourceId: "source-1",
+		},
+		NowPlayingItem: &utils.NowPlayingItem{
+			MediaSources: []utils.MediaSource{
+				{
+					Id:      "source-1",
+					Bitrate: 5283452,
+					MediaStreams: []utils.MediaStream{
+						{Type: "Video", BitRate: 4643452},
+						{Type: "Audio", BitRate: 640000},
+					},
+				},
+			},
+		},
+	}
+
+	got, ok := nowPlayingBitrateBps(session)
+	if !ok {
+		t.Fatalf("expected ok for direct-play source bitrate")
+	}
+	if got != 5283452 {
+		t.Fatalf("want 5283452, got %v", got)
+	}
+
+	session.NowPlayingItem.MediaSources[0].Bitrate = 0
+	got, ok = nowPlayingBitrateBps(session)
+	if !ok {
+		t.Fatalf("expected ok for summed stream bitrate")
+	}
+	if got != 5283452 {
+		t.Fatalf("want summed bitrate 5283452, got %v", got)
+	}
+
+	session.TranscodingInfo = &utils.TranscodingInfo{Bitrate: 1800000}
+	got, ok = nowPlayingBitrateBps(session)
+	if !ok {
+		t.Fatalf("expected ok for transcoding bitrate")
+	}
+	if got != 1800000 {
+		t.Fatalf("want transcoding bitrate 1800000, got %v", got)
+	}
+
+	got, ok = nowPlayingBitrateBps(utils.JellyfinSession{})
+	if ok {
+		t.Fatalf("expected missing bitrate, got %v", got)
+	}
+}
+
 func TestNowPlayingSeconds(t *testing.T) {
 	rt := int64(100000000)  // 10s
 	pos := int64(50000000)  // 5s
@@ -236,8 +288,8 @@ func TestPlayingCollectorUpdate(t *testing.T) {
 			positionSeen = true
 		}
 	}
-	if metrics != 6 {
-		t.Fatalf("expected 6 metrics, got %d", metrics)
+	if metrics != 7 {
+		t.Fatalf("expected 7 metrics, got %d", metrics)
 	}
 	if !positionSeen {
 		t.Fatalf("expected position metric")
@@ -256,8 +308,8 @@ func TestPlayingCollectorUpdate_SkipsAndUnsupportedTypes(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
-			{"UserId":"u1","UserName":"Alice","DeviceName":"TV","PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":250},"NowPlayingItem":{"Type":"Movie","Name":"","RunTimeTicks":1000}},
-			{"UserId":"u2","UserName":"Bob","DeviceName":"Phone","PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":250},"NowPlayingItem":{"Type":"Audio","Name":"Song","RunTimeTicks":1000}}
+			{"UserId":"u1","UserName":"Alice","DeviceName":"TV","PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":250,"MediaSourceId":"source-1"},"NowPlayingItem":{"Type":"Movie","Name":"","RunTimeTicks":1000,"MediaSources":[{"Id":"source-1","Bitrate":1000}]}},
+			{"UserId":"u2","UserName":"Bob","DeviceName":"Phone","PlayState":{"IsPaused":false,"PlayMethod":"DirectPlay","PositionTicks":250,"MediaSourceId":"source-2"},"NowPlayingItem":{"Type":"Audio","Name":"Song","RunTimeTicks":1000,"MediaSources":[{"Id":"source-2","Bitrate":2000}]}}
 		]`))
 	}))
 	defer srv.Close()
@@ -280,7 +332,7 @@ func TestPlayingCollectorUpdate_SkipsAndUnsupportedTypes(t *testing.T) {
 	for range ch {
 		metrics++
 	}
-	if metrics != 2 {
-		t.Fatalf("expected 2 metrics (state + progress) for audio, got %d", metrics)
+	if metrics != 3 {
+		t.Fatalf("expected 3 metrics (state + bitrate + progress) for audio, got %d", metrics)
 	}
 }
