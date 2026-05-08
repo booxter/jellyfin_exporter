@@ -182,6 +182,19 @@ func TestNowPlayingBitrateBps(t *testing.T) {
 		t.Fatalf("want summed bitrate 5283452, got %v", got)
 	}
 
+	session.NowPlayingItem.MediaSources = nil
+	session.NowPlayingItem.MediaStreams = []utils.MediaStream{
+		{Type: "Video", BitRate: 4643452},
+		{Type: "Audio", BitRate: 640000},
+	}
+	got, ok = nowPlayingBitrateBps(session)
+	if !ok {
+		t.Fatalf("expected ok for top-level media stream bitrate")
+	}
+	if got != 5283452 {
+		t.Fatalf("want top-level media stream bitrate 5283452, got %v", got)
+	}
+
 	session.TranscodingInfo = &utils.TranscodingInfo{Bitrate: 1800000}
 	got, ok = nowPlayingBitrateBps(session)
 	if !ok {

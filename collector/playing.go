@@ -229,12 +229,38 @@ func mediaSourceBitrateBps(mediaSource *utils.MediaSource) (float64, bool) {
 	return float64(bitrateSum), true
 }
 
+func mediaStreamsBitrateBps(mediaStreams []utils.MediaStream) (float64, bool) {
+	var bitrateSum int64
+	for _, mediaStream := range mediaStreams {
+		if mediaStream.BitRate <= 0 {
+			continue
+		}
+		if mediaStream.Type != "Video" && mediaStream.Type != "Audio" {
+			continue
+		}
+		bitrateSum += mediaStream.BitRate
+	}
+	if bitrateSum <= 0 {
+		return 0, false
+	}
+
+	return float64(bitrateSum), true
+}
+
 func nowPlayingBitrateBps(session utils.JellyfinSession) (float64, bool) {
 	if session.TranscodingInfo != nil && session.TranscodingInfo.Bitrate > 0 {
 		return float64(session.TranscodingInfo.Bitrate), true
 	}
 
-	return mediaSourceBitrateBps(selectedMediaSource(session))
+	if bitrateBps, ok := mediaSourceBitrateBps(selectedMediaSource(session)); ok {
+		return bitrateBps, true
+	}
+
+	if session.NowPlayingItem != nil {
+		return mediaStreamsBitrateBps(session.NowPlayingItem.MediaStreams)
+	}
+
+	return 0, false
 }
 
 const ticksPerSecond = 10_000_000

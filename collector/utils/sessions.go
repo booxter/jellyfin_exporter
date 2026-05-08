@@ -46,6 +46,7 @@ type NowPlayingItem struct {
 	ParentIndex  int           `json:"ParentIndexNumber,omitempty"`
 	IndexNumber  int           `json:"IndexNumber,omitempty"`
 	RunTimeTicks *int64        `json:"RunTimeTicks,omitempty"`
+	MediaStreams []MediaStream `json:"MediaStreams,omitempty"`
 	MediaSources []MediaSource `json:"MediaSources,omitempty"`
 }
 
