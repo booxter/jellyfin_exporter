@@ -21,7 +21,7 @@ import (
 
 // Tests for the sessions API helpers in `sessions.go`.
 
-func TestGetNowPlayingSessions_QueryParams(t *testing.T) {
+func TestGetNowPlayingSessions_FiltersClientSide(t *testing.T) {
 	const token = "abc123"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -31,10 +31,13 @@ func TestGetNowPlayingSessions_QueryParams(t *testing.T) {
 		if want, have := "60", r.URL.Query().Get("activeWithinSeconds"); want != have {
 			t.Fatalf("want activeWithinSeconds=%q, have %q", want, have)
 		}
-		if want, have := "true", r.URL.Query().Get("IsPlaying"); want != have {
-			t.Fatalf("want IsPlaying=%q, have %q", want, have)
+		if have := r.URL.Query().Get("IsPlaying"); have != "" {
+			t.Fatalf("did not expect IsPlaying query param, got %q", have)
 		}
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`[
+			{"UserId":"u1","UserName":"Alice","DeviceName":"TV"},
+			{"UserId":"u2","UserName":"Bob","DeviceName":"Shield","NowPlayingItem":{"Type":"Movie","Name":"Title"}}
+		]`))
 	}))
 	defer srv.Close()
 
@@ -42,8 +45,8 @@ func TestGetNowPlayingSessions_QueryParams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(sessions) != 0 {
-		t.Fatalf("expected empty list, got %d", len(sessions))
+	if len(sessions) != 1 {
+		t.Fatalf("expected 1 filtered session, got %d", len(sessions))
 	}
 }
 

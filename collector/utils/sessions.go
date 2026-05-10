@@ -101,9 +101,21 @@ func GetActiveSessions(jellyfinURL, jellyfinToken string) ([]JellyfinSession, er
 
 func GetNowPlayingSessions(jellyfinURL, jellyfinToken string) ([]JellyfinSession, error) {
 	values := url.Values{}
+	// Jellyfin 10.11.x ignores IsPlaying on /Sessions, so fetch recent
+	// sessions and keep only those that actually have a now-playing item.
 	values.Set("activeWithinSeconds", "60")
-	values.Set("IsPlaying", "true")
-	return getSessions(jellyfinURL, jellyfinToken, values)
+	sessions, err := getSessions(jellyfinURL, jellyfinToken, values)
+	if err != nil {
+		return nil, err
+	}
+
+	filtered := make([]JellyfinSession, 0, len(sessions))
+	for _, session := range sessions {
+		if session.NowPlayingItem != nil {
+			filtered = append(filtered, session)
+		}
+	}
+	return filtered, nil
 }
 
 func getSessions(jellyfinURL, jellyfinToken string, query url.Values) ([]JellyfinSession, error) {

@@ -39,8 +39,8 @@ func TestGetNowPlayingSessions(t *testing.T) {
 		if want, have := "60", r.URL.Query().Get("activeWithinSeconds"); want != have {
 			t.Fatalf("want activeWithinSeconds=%q, have %q", want, have)
 		}
-		if want, have := "true", r.URL.Query().Get("IsPlaying"); want != have {
-			t.Fatalf("want IsPlaying=%q, have %q", want, have)
+		if have := r.URL.Query().Get("IsPlaying"); have != "" {
+			t.Fatalf("did not expect IsPlaying query param, got %q", have)
 		}
 		if want, have := "MediaBrowser Token="+token, r.Header.Get("Authorization"); want != have {
 			t.Fatalf("want Authorization header %q, have %q", want, have)
