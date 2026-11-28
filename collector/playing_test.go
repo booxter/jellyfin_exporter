@@ -16,18 +16,82 @@
 package collector
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
 	"github.com/rebelcore/jellyfin_exporter/collector/utils"
 )
+
+func TestPlayingCollectorPauseAge(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		paused bool
+		age    *time.Duration
+		want   bool
+	}{
+		{name: "long paused audio", paused: true, age: durationPointer(14 * time.Hour), want: true},
+		{name: "recent pause", paused: true, age: durationPointer(time.Minute), want: true},
+		{name: "missing pause time", paused: true},
+		{name: "resumed playback", age: durationPointer(14 * time.Hour)},
+		{name: "future pause time", paused: true, age: durationPointer(-time.Hour), want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			session := utils.JellyfinSession{
+				UserId:         "one",
+				UserName:       "One",
+				DeviceName:     "Chrome",
+				PlayState:      &utils.PlayState{IsPaused: test.paused},
+				NowPlayingItem: &utils.NowPlayingItem{Type: "Audio", Name: "A Song"},
+			}
+			if test.age != nil {
+				pausedAt := time.Now().Add(-*test.age)
+				session.LastPausedDate = &pausedAt
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewEncoder(w).Encode([]utils.JellyfinSession{session}); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer srv.Close()
+			setJellyfinFlags(t, srv.URL, testJellyfinToken)
+			t.Cleanup(func() { setJellyfinFlags(t, testJellyfinURL, testJellyfinToken) })
+
+			c, err := NewPlayingCollector(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			families := gatherCollector(t, "playing", c)
+			samples := families["jellyfin_now_playing_paused_seconds"].GetMetric()
+			if !test.want {
+				if len(samples) != 0 {
+					t.Fatalf("unexpected pause age: %v", samples)
+				}
+				return
+			}
+			if len(samples) != 1 {
+				t.Fatalf("want one pause age, got %v", samples)
+			}
+			got := samples[0].GetGauge().GetValue()
+			want := max(0, test.age.Seconds())
+			if got < want || got > want+5 {
+				t.Fatalf("want pause age near %v seconds, got %v", want, got)
+			}
+		})
+	}
+}
+
+func durationPointer(duration time.Duration) *time.Duration {
+	return &duration
+}
 
 func TestGetNowPlayingSessions(t *testing.T) {
 	const token = "abc123"

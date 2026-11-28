@@ -145,17 +145,49 @@ func TestSystemCollectorUpdate(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	ch := make(chan prometheus.Metric, 10)
-	if err := c.Update(ch); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	families := gatherCollector(t, "system", c)
+	samples := families["jellyfin_system_inactive_session_threshold_seconds"].GetMetric()
+	if len(samples) != 1 || samples[0].GetGauge().GetValue() != 3600 {
+		t.Fatalf("want timeout 3600 seconds, got %v", samples)
 	}
-	close(ch)
+}
 
-	metrics := 0
-	for range ch {
-		metrics++
-	}
-	if metrics != 3 {
-		t.Fatalf("expected 3 metrics, got %d", metrics)
+func TestGetInactiveSessionThreshold(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		body    string
+		status  int
+		want    float64
+		wantErr bool
+	}{
+		{name: "minutes to seconds", body: `{"InactiveSessionThreshold":60}`, want: 3600},
+		{name: "custom timeout", body: `{"InactiveSessionThreshold":15}`, want: 900},
+		{name: "disabled", body: `{"InactiveSessionThreshold":0}`},
+		{name: "negative disables", body: `{"InactiveSessionThreshold":-1}`},
+		{name: "missing", body: `{}`, wantErr: true},
+		{name: "invalid JSON", body: `{`, wantErr: true},
+		{name: "API failure", status: http.StatusForbidden, wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/System/Configuration" || r.Header.Get("Authorization") != "MediaBrowser Token=test-token" {
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				if test.status != 0 {
+					w.WriteHeader(test.status)
+				}
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer srv.Close()
+
+			got, err := getInactiveSessionThreshold(srv.URL, testJellyfinToken)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("error = %v, want error: %v", err, test.wantErr)
+			}
+			if got != test.want {
+				t.Fatalf("want %v seconds, got %v", test.want, got)
+			}
+		})
 	}
 }

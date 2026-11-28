@@ -141,6 +141,7 @@ label so you can track individual streams.
 | `jellyfin_up`                        | Gauge | —                                                           |
 | `jellyfin_system_info`               | Gauge | server_id, server_name, version, product_name, package_name |
 | `jellyfin_system_pending_restart`    | Gauge | —                                                           |
+| `jellyfin_system_inactive_session_threshold_seconds` | Gauge | — |
 
 #### Media
 
@@ -158,6 +159,12 @@ label so you can track individual streams.
 | `jellyfin_now_playing_position`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_duration`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_remaining`  | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
+| `jellyfin_now_playing_paused_seconds` | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method |
+
+Pause age is exported only for paused sessions with a known `LastPausedDate`.
+The inactive session threshold comes from the server configuration; zero means
+the timeout is disabled. Clients may continue checking in after that timeout,
+so consumers can compare these metrics to exclude stale paused sessions.
 
 #### Users
 

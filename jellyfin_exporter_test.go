@@ -48,6 +48,9 @@ func TestMain(m *testing.M) {
 		switch r.URL.Path {
 		case "/System/Ping":
 			_, _ = w.Write([]byte("Jellyfin Server"))
+		case "/System/Configuration":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"InactiveSessionThreshold":60}`))
 		case "/System/Info":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{

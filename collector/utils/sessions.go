@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 type PlayState struct {
@@ -91,6 +92,7 @@ type JellyfinSession struct {
 	RemoteEndPoint     string           `json:"RemoteEndPoint"`
 	NowPlayingItem     *NowPlayingItem  `json:"NowPlayingItem"`
 	TranscodingInfo    *TranscodingInfo `json:"TranscodingInfo"`
+	LastPausedDate     *time.Time       `json:"LastPausedDate"`
 }
 
 func GetActiveSessions(jellyfinURL, jellyfinToken string) ([]JellyfinSession, error) {

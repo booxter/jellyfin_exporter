@@ -18,6 +18,7 @@ package collector
 import (
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -32,6 +33,7 @@ type playingCollector struct {
 	positionSeconds  *prometheus.Desc
 	durationSeconds  *prometheus.Desc
 	remainingSeconds *prometheus.Desc
+	pausedSeconds    *prometheus.Desc
 	logger           *slog.Logger
 }
 
@@ -83,6 +85,12 @@ func NewPlayingCollector(logger *slog.Logger) (Collector, error) {
 			labelNames,
 			nil,
 		),
+		pausedSeconds: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, subsystem, "paused_seconds"),
+			"Time since playback was paused, in seconds, if the pause time is known.",
+			labelNames,
+			nil,
+		),
 		logger: logger,
 	}, nil
 }
@@ -98,6 +106,7 @@ func (c *playingCollector) Update(ch chan<- prometheus.Metric) error {
 		c.logger.Error("Failed to get sessions", "error", err)
 		return err
 	}
+	now := time.Now()
 	for _, session := range sessions {
 		state, playMethod, mediaType, title, seriesTitle, season, episode := nowPlayingValues(session)
 		if title == "" {
@@ -118,6 +127,10 @@ func (c *playingCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		ch <- prometheus.MustNewConstMetric(c.nowPlaying, prometheus.GaugeValue, state, labelValues...)
+		if session.PlayState != nil && session.PlayState.IsPaused && session.LastPausedDate != nil {
+			pausedSeconds := max(0, now.Sub(*session.LastPausedDate).Seconds())
+			ch <- prometheus.MustNewConstMetric(c.pausedSeconds, prometheus.GaugeValue, pausedSeconds, labelValues...)
+		}
 		if bitrateBps, ok := nowPlayingBitrateBps(session); ok {
 			ch <- prometheus.MustNewConstMetric(c.bitrateBps, prometheus.GaugeValue, bitrateBps, labelValues...)
 		}

@@ -43,6 +43,9 @@ func TestMain(m *testing.M) {
 		switch r.URL.Path {
 		case "/System/Ping":
 			_, _ = w.Write([]byte("Jellyfin Server"))
+		case "/System/Configuration":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"InactiveSessionThreshold":60}`))
 		case "/System/Info":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{
@@ -176,6 +179,24 @@ func setJellyfinFlags(t *testing.T, url, token string) {
 
 type stubCollector struct {
 	err error
+}
+
+func gatherCollector(t *testing.T, name string, c Collector) map[string]*dto.MetricFamily {
+	t.Helper()
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(JellyfinCollector{
+		Collectors: map[string]Collector{name: c},
+		logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(map[string]*dto.MetricFamily)
+	for _, family := range families {
+		result[family.GetName()] = family
+	}
+	return result
 }
 
 func (s stubCollector) Update(ch chan<- prometheus.Metric) error {

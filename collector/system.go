@@ -27,10 +27,11 @@ import (
 )
 
 type systemCollector struct {
-	systemUp          *prometheus.Desc
-	info              *prometheus.Desc
-	hasPendingRestart *prometheus.Desc
-	logger            *slog.Logger
+	systemUp                 *prometheus.Desc
+	info                     *prometheus.Desc
+	hasPendingRestart        *prometheus.Desc
+	inactiveSessionThreshold *prometheus.Desc
+	logger                   *slog.Logger
 }
 
 type jellyfinSystemInfo struct {
@@ -71,6 +72,12 @@ func NewSystemCollector(logger *slog.Logger) (Collector, error) {
 			nil,
 			nil,
 		),
+		inactiveSessionThreshold: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, subsystem, "inactive_session_threshold_seconds"),
+			"Configured paused session timeout in seconds (0 = disabled).",
+			nil,
+			nil,
+		),
 		logger: logger,
 	}, nil
 }
@@ -97,6 +104,25 @@ func getSystemInfo(jellyfinURL, jellyfinToken string) (*jellyfinSystemInfo, erro
 	return &info, nil
 }
 
+func getInactiveSessionThreshold(jellyfinURL, jellyfinToken string) (float64, error) {
+	rawBody, err := utils.GetHTTP(jellyfinURL+"/System/Configuration", jellyfinToken)
+	if err != nil {
+		return 0, err
+	}
+
+	var configuration struct {
+		InactiveSessionThreshold *int `json:"InactiveSessionThreshold"`
+	}
+	if err := json.Unmarshal(rawBody, &configuration); err != nil {
+		return 0, fmt.Errorf("unexpected response from Jellyfin configuration API: %w", err)
+	}
+	if configuration.InactiveSessionThreshold == nil {
+		return 0, fmt.Errorf("jellyfin configuration is missing InactiveSessionThreshold")
+	}
+
+	return max(0, float64(*configuration.InactiveSessionThreshold)*60), nil
+}
+
 func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
 	jellyfinURL, jellyfinToken, err := config.JellyfinInfo(c.logger)
 	if err != nil {
@@ -116,6 +142,13 @@ func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
 		return err
 	}
 
+	threshold, err := getInactiveSessionThreshold(jellyfinURL, jellyfinToken)
+	if err != nil {
+		c.logger.Error("Failed to get inactive session threshold", "error", err)
+		return err
+	}
+
+	ch <- prometheus.MustNewConstMetric(c.inactiveSessionThreshold, prometheus.GaugeValue, threshold)
 	ch <- prometheus.MustNewConstMetric(c.systemUp, prometheus.GaugeValue, ping)
 	ch <- prometheus.MustNewConstMetric(
 		c.info,
