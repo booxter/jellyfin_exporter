@@ -229,8 +229,9 @@ func TestNowPlayingBitrateBps(t *testing.T) {
 		},
 	}
 
-	got, ok := nowPlayingBitrateBps(session)
-	if !ok {
+	noLimit := func(utils.JellyfinSession) int64 { return 0 }
+	got, source := nowPlayingBitrateBps(session, noLimit)
+	if source != "source" {
 		t.Fatalf("expected ok for direct-play source bitrate")
 	}
 	if got != 5283452 {
@@ -238,8 +239,8 @@ func TestNowPlayingBitrateBps(t *testing.T) {
 	}
 
 	session.NowPlayingItem.MediaSources[0].Bitrate = 0
-	got, ok = nowPlayingBitrateBps(session)
-	if !ok {
+	got, source = nowPlayingBitrateBps(session, noLimit)
+	if source != "source" {
 		t.Fatalf("expected ok for summed stream bitrate")
 	}
 	if got != 5283452 {
@@ -251,8 +252,8 @@ func TestNowPlayingBitrateBps(t *testing.T) {
 		{Type: "Video", BitRate: 4643452},
 		{Type: "Audio", BitRate: 640000},
 	}
-	got, ok = nowPlayingBitrateBps(session)
-	if !ok {
+	got, source = nowPlayingBitrateBps(session, noLimit)
+	if source != "source" {
 		t.Fatalf("expected ok for top-level media stream bitrate")
 	}
 	if got != 5283452 {
@@ -260,17 +261,97 @@ func TestNowPlayingBitrateBps(t *testing.T) {
 	}
 
 	session.TranscodingInfo = &utils.TranscodingInfo{Bitrate: 1800000}
-	got, ok = nowPlayingBitrateBps(session)
-	if !ok {
+	got, source = nowPlayingBitrateBps(session, noLimit)
+	if source != "transcode" {
 		t.Fatalf("expected ok for transcoding bitrate")
 	}
 	if got != 1800000 {
 		t.Fatalf("want transcoding bitrate 1800000, got %v", got)
 	}
 
-	got, ok = nowPlayingBitrateBps(utils.JellyfinSession{})
-	if ok {
+	got, source = nowPlayingBitrateBps(utils.JellyfinSession{}, noLimit)
+	if source != "" {
 		t.Fatalf("expected missing bitrate, got %v", got)
+	}
+}
+
+func TestPlayingCollectorRemoteBitrate(t *testing.T) {
+	const (
+		sourceRate  = 33_500_000
+		userLimit   = 10_000_000
+		serverLimit = 8_000_000
+	)
+	for _, test := range []struct {
+		name, endpoint, method      string
+		subnets                     []string
+		userLimit, source, reported int64
+		wantRate                    int64
+		wantSource                  string
+	}{
+		{name: "remote transcode", endpoint: "203.0.113.5", method: "Transcode", userLimit: userLimit, source: sourceRate, wantRate: userLimit, wantSource: "policy_limit"},
+		{name: "inherited limit", endpoint: "[2001:db8::1]:8096", method: "Transcode", source: sourceRate, wantRate: serverLimit, wantSource: "policy_limit"},
+		{name: "reported above limit", endpoint: "203.0.113.5", method: "Transcode", userLimit: userLimit, source: sourceRate, reported: 12_000_000, wantRate: 12_000_000, wantSource: "transcode"},
+		{name: "source below limit", endpoint: "203.0.113.5", method: "Transcode", userLimit: userLimit, source: 4_000_000, wantRate: 4_000_000, wantSource: "source"},
+		{name: "direct play", endpoint: "203.0.113.5", method: "DirectPlay", userLimit: userLimit, source: sourceRate, wantRate: sourceRate, wantSource: "source"},
+		{name: "default LAN", endpoint: "::ffff:192.168.0.1", method: "Transcode", userLimit: userLimit, source: sourceRate, wantRate: sourceRate, wantSource: "source"},
+		{name: "custom LAN", endpoint: "203.0.113.5", subnets: []string{"203.0.113.0/24"}, method: "Transcode", userLimit: userLimit, source: sourceRate, wantRate: sourceRate, wantSource: "source"},
+		{name: "excluded host", endpoint: "10.0.0.3:8096", subnets: []string{"!10.0.0.3"}, method: "Transcode", userLimit: userLimit, source: sourceRate, wantRate: userLimit, wantSource: "policy_limit"},
+		{name: "unknown endpoint", endpoint: "unknown", method: "Transcode", userLimit: userLimit, source: sourceRate, wantRate: sourceRate, wantSource: "source"},
+		{name: "policy unavailable", endpoint: "203.0.113.5", method: "Transcode", userLimit: -1, source: sourceRate, wantRate: sourceRate, wantSource: "source"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			session := utils.JellyfinSession{
+				UserId: "dz", RemoteEndPoint: test.endpoint, PlayState: &utils.PlayState{PlayMethod: test.method},
+				NowPlayingItem: &utils.NowPlayingItem{Name: "Film", MediaStreams: []utils.MediaStream{{Type: "Video", BitRate: test.source}}},
+			}
+			if test.reported > 0 {
+				session.TranscodingInfo = &utils.TranscodingInfo{Bitrate: test.reported}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var response any
+				switch r.URL.Path {
+				case "/Sessions":
+					response = []utils.JellyfinSession{session}
+				case "/Users":
+					if test.userLimit < 0 {
+						http.Error(w, "forbidden", http.StatusForbidden)
+						return
+					}
+					response = []JellyfinUser{{Id: "dz", Policy: UserPolicy{RemoteClientBitrateLimit: &test.userLimit}}}
+				case "/System/Configuration":
+					response = map[string]int{"RemoteClientBitrateLimit": serverLimit}
+				case "/System/Configuration/network":
+					response = networkConfiguration{EnableIPv4: true, EnableIPv6: true, LocalNetworkSubnets: test.subnets}
+				default:
+					http.NotFound(w, r)
+					return
+				}
+				if err := json.NewEncoder(w).Encode(response); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer srv.Close()
+			setJellyfinFlags(t, srv.URL, testJellyfinToken)
+			t.Cleanup(func() { setJellyfinFlags(t, testJellyfinURL, testJellyfinToken) })
+
+			c, err := NewPlayingCollector(slog.Default())
+			if err != nil {
+				t.Fatal(err)
+			}
+			samples := gatherCollector(t, "playing", c)["jellyfin_now_playing_bitrate_bits_per_second"].GetMetric()
+			if len(samples) != 1 {
+				t.Fatalf("want one bitrate, got %v", samples)
+			}
+			var source string
+			for _, label := range samples[0].Label {
+				if label.GetName() == "bitrate_source" {
+					source = label.GetValue()
+				}
+			}
+			if rate := samples[0].GetGauge().GetValue(); rate != float64(test.wantRate) || source != test.wantSource {
+				t.Errorf("got %v (%s), want %d (%s)", rate, source, test.wantRate, test.wantSource)
+			}
+		})
 	}
 }
 

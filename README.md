@@ -154,12 +154,18 @@ label so you can track individual streams.
 | Metric                            | Type  | Labels                                                                                                  |
 |-----------------------------------|-------|---------------------------------------------------------------------------------------------------------|
 | `jellyfin_now_playing_state`      | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
-| `jellyfin_now_playing_bitrate_bits_per_second` | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method |
+| `jellyfin_now_playing_bitrate_bits_per_second` | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method, bitrate_source |
 | `jellyfin_now_playing_progress`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_position`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_duration`   | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_remaining`  | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method             |
 | `jellyfin_now_playing_paused_seconds` | Gauge | user_id, username, device, type, title, series_title, series_season, series_episode, method |
+
+`bitrate_source` identifies a reported transcode output (`transcode`), a media
+metadata estimate (`source`), or a remote bitrate ceiling (`policy_limit`).
+The ceiling caps the source estimate when Jellyfin identifies a remote transcode
+but omits its output bitrate. The exporter uses Jellyfin's LAN subnets and the
+user's limit, falling back to the server limit when the user inherits it.
 
 Pause age is exported only for paused sessions with a known `LastPausedDate`.
 The inactive session threshold comes from the server configuration; zero means

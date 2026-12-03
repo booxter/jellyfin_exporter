@@ -57,8 +57,8 @@ func NewPlayingCollector(logger *slog.Logger) (Collector, error) {
 		),
 		bitrateBps: prometheus.NewDesc(
 			prometheus.BuildFQName(namespace, subsystem, "bitrate_bits_per_second"),
-			"Reported playback bitrate for the currently playing session, in bits per second.",
-			labelNames,
+			"Playback bitrate in bits per second, from transcode output, media source metadata, or the remote policy limit.",
+			append(labelNames, "bitrate_source"),
 			nil,
 		),
 		progress: prometheus.NewDesc(
@@ -107,6 +107,7 @@ func (c *playingCollector) Update(ch chan<- prometheus.Metric) error {
 		return err
 	}
 	now := time.Now()
+	remoteLimit := remoteBitrateLimit(jellyfinURL, jellyfinToken, c.logger)
 	for _, session := range sessions {
 		state, playMethod, mediaType, title, seriesTitle, season, episode := nowPlayingValues(session)
 		if title == "" {
@@ -131,8 +132,8 @@ func (c *playingCollector) Update(ch chan<- prometheus.Metric) error {
 			pausedSeconds := max(0, now.Sub(*session.LastPausedDate).Seconds())
 			ch <- prometheus.MustNewConstMetric(c.pausedSeconds, prometheus.GaugeValue, pausedSeconds, labelValues...)
 		}
-		if bitrateBps, ok := nowPlayingBitrateBps(session); ok {
-			ch <- prometheus.MustNewConstMetric(c.bitrateBps, prometheus.GaugeValue, bitrateBps, labelValues...)
+		if bitrate, source := nowPlayingBitrateBps(session, remoteLimit); source != "" {
+			ch <- prometheus.MustNewConstMetric(c.bitrateBps, prometheus.GaugeValue, bitrate, append(labelValues, source)...)
 		}
 		if percent, ok := nowPlayingProgressPercent(session); ok {
 			ch <- prometheus.MustNewConstMetric(c.progress, prometheus.GaugeValue, percent, labelValues...)
@@ -225,21 +226,7 @@ func mediaSourceBitrateBps(mediaSource *utils.MediaSource) (float64, bool) {
 		return float64(mediaSource.Bitrate), true
 	}
 
-	var bitrateSum int64
-	for _, mediaStream := range mediaSource.MediaStreams {
-		if mediaStream.BitRate <= 0 {
-			continue
-		}
-		if mediaStream.Type != "Video" && mediaStream.Type != "Audio" {
-			continue
-		}
-		bitrateSum += mediaStream.BitRate
-	}
-	if bitrateSum <= 0 {
-		return 0, false
-	}
-
-	return float64(bitrateSum), true
+	return mediaStreamsBitrateBps(mediaSource.MediaStreams)
 }
 
 func mediaStreamsBitrateBps(mediaStreams []utils.MediaStream) (float64, bool) {
@@ -260,20 +247,28 @@ func mediaStreamsBitrateBps(mediaStreams []utils.MediaStream) (float64, bool) {
 	return float64(bitrateSum), true
 }
 
-func nowPlayingBitrateBps(session utils.JellyfinSession) (float64, bool) {
+func nowPlayingBitrateBps(session utils.JellyfinSession, remoteLimit func(utils.JellyfinSession) int64) (float64, string) {
 	if session.TranscodingInfo != nil && session.TranscodingInfo.Bitrate > 0 {
-		return float64(session.TranscodingInfo.Bitrate), true
+		return float64(session.TranscodingInfo.Bitrate), "transcode"
 	}
 
-	if bitrateBps, ok := mediaSourceBitrateBps(selectedMediaSource(session)); ok {
-		return bitrateBps, true
+	bitrate, ok := mediaSourceBitrateBps(selectedMediaSource(session))
+	if !ok && session.NowPlayingItem != nil {
+		bitrate, ok = mediaStreamsBitrateBps(session.NowPlayingItem.MediaStreams)
+	}
+	if !ok {
+		return 0, ""
 	}
 
-	if session.NowPlayingItem != nil {
-		return mediaStreamsBitrateBps(session.NowPlayingItem.MediaStreams)
+	// Stale playback progress can clear TranscodingInfo while a transcode is
+	// active (https://github.com/jellyfin/jellyfin/issues/16815). Source tracks
+	// can then greatly overstate output. Label the policy ceiling explicitly.
+	if session.PlayState != nil && strings.EqualFold(session.PlayState.PlayMethod, "Transcode") {
+		if limit := remoteLimit(session); limit > 0 && float64(limit) <= bitrate {
+			return float64(limit), "policy_limit"
+		}
 	}
-
-	return 0, false
+	return bitrate, "source"
 }
 
 const ticksPerSecond = 10_000_000

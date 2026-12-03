@@ -16,9 +16,7 @@
 package collector
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -28,19 +26,6 @@ import (
 	"github.com/rebelcore/jellyfin_exporter/collector/utils"
 	"github.com/rebelcore/jellyfin_exporter/config"
 )
-
-type UserPolicy struct {
-	IsDisabled      bool     `json:"IsDisabled"`
-	IsAdministrator bool     `json:"IsAdministrator"`
-	EnabledFolders  []string `json:"EnabledFolders"`
-}
-
-type JellyfinUser struct {
-	Name             string     `json:"Name"`
-	Id               string     `json:"Id"`
-	LastActivityDate string     `json:"LastActivityDate"`
-	Policy           UserPolicy `json:"Policy"`
-}
 
 type Account struct {
 	Username   string
@@ -81,15 +66,9 @@ func NewUsersCollector(logger *slog.Logger) (Collector, error) {
 }
 
 func getUserAccount(jellyfinURL, jellyfinToken string) ([]Account, error) {
-	jellyfinAPIURL := fmt.Sprintf("%s/Users", jellyfinURL)
-	rawBody, err := utils.GetHTTP(jellyfinAPIURL, jellyfinToken)
+	users, err := getJellyfinJSON[[]JellyfinUser](jellyfinURL+"/Users", jellyfinToken)
 	if err != nil {
 		return nil, err
-	}
-
-	var users []JellyfinUser
-	if err := json.Unmarshal(rawBody, &users); err != nil {
-		return nil, fmt.Errorf("unexpected response from Jellyfin API: %w", err)
 	}
 
 	accounts := make([]Account, 0, len(users))
